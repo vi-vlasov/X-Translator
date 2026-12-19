@@ -15,6 +15,8 @@
 
   const PRIMARY_SELECTOR = '[data-testid="tweetText"]';
   const PUBLIC_ARTICLE_SELECTOR = 'article[data-tweet-id][itemtype="https://schema.org/SocialMediaPosting"]';
+  const NEW_LAYOUT_SELECTOR = 'article div[lang].whitespace-pre-wrap';
+  const CONTENT_SELECTOR = `${PRIMARY_SELECTOR}, ${NEW_LAYOUT_SELECTOR}`;
   const OWNED_SELECTOR = "[data-xtr-owned]";
   const NATIVE_TRANSLATION_HIDDEN_ATTR = "data-xtr-native-translation-hidden";
   const NATIVE_EXPANSION_HIDDEN_ATTR = "data-xtr-native-expansion-hidden";
@@ -72,6 +74,9 @@
   const tweetRecords = new Map();
   const tweetRecordWaiters = new Map();
 
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === "CHECK_X_UI") sendResponse(inspectPage());
+  });
   document.addEventListener(TWEET_DATA_EVENT, handleTweetDataEvent);
   start();
 
@@ -171,7 +176,7 @@
           ))
           || [...mutation.addedNodes].some((node) => (
             node.nodeType === Node.ELEMENT_NODE
-            && (node.matches?.(PRIMARY_SELECTOR) || node.querySelector?.(PRIMARY_SELECTOR))
+            && (node.matches?.(CONTENT_SELECTOR) || node.querySelector?.(CONTENT_SELECTOR))
           ))
         );
       }
@@ -270,9 +275,7 @@
     }, delay);
   }
 
-  function scanDocument() {
-    if (!enabled) return;
-
+  function collectTargets() {
     const targets = new Set();
     document.querySelectorAll(PRIMARY_SELECTOR).forEach((element) => {
       if (!element.closest(OWNED_SELECTOR)) targets.add(element);
@@ -284,7 +287,53 @@
       if (element) targets.add(element);
     });
 
-    [...targets]
+    // New layout: collect every post-text container in every article,
+    // including replies and quoted posts (quote containers are separate
+    // div[lang] blocks inside the outer article). Skip containers already
+    // covered by an outer matched container or by the legacy tweetText path.
+    document.querySelectorAll(NEW_LAYOUT_SELECTOR).forEach((element) => {
+      if (element.closest(OWNED_SELECTOR)) return;
+      if (element.querySelector(PRIMARY_SELECTOR)) return;
+      if (element.parentElement?.closest(CONTENT_SELECTOR)) return;
+      targets.add(element);
+    });
+
+    return [...targets];
+  }
+
+  // Only return a status and aggregate counts. Never request a translation here.
+  function inspectPage() {
+    if (/^\/(?:i\/)?(?:messages|chat)(?:\/|$)/.test(location.pathname)) {
+      return { status: "empty" };
+    }
+    const texts = collectTargets().filter((element) => element.textContent.trim());
+    if (texts.length) {
+      const failed = texts.some((element) => {
+        const state = states.get(element);
+        return state?.status === "error" && state.errorKind === "translation";
+      });
+      return { status: "ready", count: texts.length, failed };
+    }
+    if (document.readyState === "loading"
+      || document.querySelector('main [role="progressbar"], main[aria-busy="true"], article[aria-busy="true"]')) {
+      return { status: "loading" };
+    }
+    // A media-only post or a skeleton is not evidence that selectors broke.
+    const posts = document.querySelectorAll('article, [role="article"], [data-testid="tweet"]');
+    for (const post of posts) {
+      const walker = document.createTreeWalker(post, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (node.parentElement.closest('a, time, button, [role="button"], [data-testid="User-Name"], [data-xtr-owned], [hidden], script, style')) continue;
+        if (node.data.trim().length > 1) return { status: "unrecognized" };
+      }
+    }
+    return { status: "empty" };
+  }
+
+  function scanDocument() {
+    if (!enabled) return;
+    collectTargets()
       .filter((element) => states.has(element) || isNearViewport(element))
       .map((element) => ({ element, priority: elementPriority(element) }))
       .sort((left, right) => left.priority - right.priority)
@@ -373,7 +422,14 @@
 
     const location = locateTarget(element);
     const expansionControl = findPostExpansionControl(element, location.targetContainer);
-    const isExpandable = Boolean(expansionControl) || isExpandableText(request.plainText);
+    // Without a bridge record, translate the visible text on the new layout.
+    // Native expansion changes the fingerprint and triggers a new translation.
+    const isNewLayoutTarget = element.matches?.(NEW_LAYOUT_SELECTOR) === true;
+    const recordId = location.resourceId || statusIdFromPath(location.postKey);
+    const hasBridgeRecord = Boolean(recordId && tweetRecords.has(recordId));
+    const isExpandable = (
+      Boolean(expansionControl) || isExpandableText(request.plainText)
+    ) && !(isNewLayoutTarget && !hasBridgeRecord);
     const reusableState = previous
       || findAdjacentViewState(element)
       || findContainerState(location, request.plainText);
@@ -591,7 +647,7 @@
         targetRole: "unknown",
       };
     }
-    const targets = [...containerElement.querySelectorAll(PRIMARY_SELECTOR)];
+    const targets = [...containerElement.querySelectorAll(CONTENT_SELECTOR)];
     const targetIndex = targets.indexOf(element);
     const targetContainer = findTargetContainer(element, containerElement);
     const statusLink = findStatusLink(containerElement);
@@ -627,7 +683,7 @@
   function findTargetContainer(element, outerContainer) {
     let scope = element;
     for (let parent = element.parentElement; parent && parent !== outerContainer; parent = parent.parentElement) {
-      if (parent.querySelectorAll(PRIMARY_SELECTOR).length !== 1) break;
+      if (parent.querySelectorAll(CONTENT_SELECTOR).length !== 1) break;
       scope = parent;
     }
     return scope;
@@ -1766,6 +1822,9 @@
     icon.setAttribute("class", "r-4qtqp9 r-yyyyoo r-1xvli5t r-dnmrzs r-bnwqim r-lrvibr r-1bwzh9t r-ad9o1y");
     icon.setAttribute("viewBox", "0 0 70 70");
     icon.setAttribute("aria-hidden", "true");
+    icon.setAttribute("width", "18");
+    icon.setAttribute("height", "18");
+    icon.setAttribute("data-xtr-icon", "");
     const group = document.createElementNS(namespace, "g");
     BRAND_ICON_PATHS.forEach((pathData) => {
       const path = document.createElementNS(namespace, "path");
@@ -2024,7 +2083,7 @@
         if (state.view) state.view.nativeTranslationRows = state.nativeTranslationRows;
         return;
       }
-      if (candidate.matches?.(PRIMARY_SELECTOR) || candidate.querySelector?.(PRIMARY_SELECTOR)) return;
+      if (candidate.matches?.(CONTENT_SELECTOR) || candidate.querySelector?.(CONTENT_SELECTOR)) return;
       candidate = candidate.previousElementSibling;
     }
   }

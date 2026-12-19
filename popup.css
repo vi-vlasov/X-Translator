@@ -117,11 +117,8 @@ h1 {
 }
 
 .service-title strong {
-  overflow: hidden;
   font-size: 13px;
   line-height: 17px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .service-copy p {
@@ -327,4 +324,26 @@ button {
   }
   .status.success,
   .status.error { animation: none; }
+}
+
+.page-check {
+  border-top: 1px solid #53647155;
+  margin-top: 12px;
+  padding-top: 10px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.page-check p {
+  margin: 3px 0 0;
+  color: #aab8c2;
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.page-check .warning { color: #ffbf47; }
+
+@media (prefers-color-scheme: light) {
+  .page-check p { color: #536471; }
+  .page-check .warning { color: #8c4c00; }
 }

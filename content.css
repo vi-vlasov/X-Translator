@@ -1,4 +1,5 @@
-[data-xtr-early-guard] [data-testid="tweetText"][lang]:not([lang|="ru" i]):not([data-xtr-source-ready]) {
+[data-xtr-early-guard] [data-testid="tweetText"][lang]:not([lang|="ru" i]):not([data-xtr-source-ready]),
+[data-xtr-early-guard] article div[lang].whitespace-pre-wrap:not([lang|="ru" i]):not([data-xtr-source-ready]) {
   visibility: hidden;
 }
 
@@ -53,6 +54,20 @@
   min-height: 0 !important;
   margin: 0 !important;
   padding: 0 !important;
+}
+
+[data-xtr-icon] {
+  width: 18px !important;
+  height: 18px !important;
+  flex: 0 0 18px;
+  vertical-align: text-bottom;
+}
+
+[data-xtr-owned="meta"] > svg,
+[data-xtr-owned="status"] > svg {
+  width: 18px !important;
+  height: 18px !important;
+  flex: 0 0 18px;
 }
 
 [data-xtr-owned="translation"][data-xtr-reveal="blur-text"] [data-xtr-blur-token],

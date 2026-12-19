@@ -33,6 +33,7 @@
       globalThis.chrome = {
         runtime: {
           lastError: null,
+          onMessage: { addListener() {} },
           sendMessage(message, callback) {
             const cached = new URLSearchParams(location.search).has("cached");
             const requestHistory = JSON.parse(document.documentElement.getAttribute("data-harness-requests") || "[]");

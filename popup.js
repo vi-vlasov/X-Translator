@@ -15,6 +15,47 @@ const readyDot = document.getElementById("readyDot");
 let statusTimer = null;
 
 load();
+checkActiveTab();
+
+async function checkActiveTab() {
+  let result;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab?.id != null) {
+      result = await chrome.tabs.sendMessage(tab.id, { type: "CHECK_X_UI" }, { frameId: 0 });
+    }
+  } catch {
+    // No receiver on other sites, or on an X tab opened before installation.
+  }
+  renderPageCheck(result);
+  // The timer lives only as long as the popup. Recheck after SPA navigation.
+  setTimeout(checkActiveTab, 2000);
+}
+
+function renderPageCheck(result) {
+  let title = "Нет связи с X";
+  let hint = "Откройте ленту X. Уже на X? Обновите вкладку и проверьте доступ расширения к сайту.";
+  if (result?.status === "loading") {
+    title = "X загружает страницу";
+    hint = "Дождитесь появления постов.";
+  } else if (result?.status === "empty") {
+    title = "Нет постов с текстом";
+    hint = "Откройте текстовый пост или прокрутите ленту.";
+  } else if (result?.status === "unrecognized") {
+    title = "Посты видны, текст не распознан";
+    hint = "Возможно, X изменил разметку. Обновите вкладку. Если ошибка повторится, проверьте обновления расширения.";
+  } else if (result?.status === "ready") {
+    title = "Текст постов распознан";
+    hint = result.failed
+      ? "Часть текстов не перевелась. Нажмите «Проверить Bing»."
+      : `На странице найдено текстов — ${result.count}.`;
+  }
+  const heading = document.getElementById("pageTitle");
+  const description = document.getElementById("pageHint");
+  if (heading.textContent !== title) heading.textContent = title;
+  if (description.textContent !== hint) description.textContent = hint;
+  heading.classList.toggle("warning", result?.status === "unrecognized" || Boolean(result?.failed));
+}
 
 async function load() {
   const settings = await chrome.storage.local.get(DEFAULTS);
@@ -80,7 +121,7 @@ function showStatus(message, type = "") {
 
 function setBusy(value) {
   testButton.disabled = value;
-  testButton.textContent = value ? "Проверяю…" : "Проверить";
+  testButton.textContent = value ? "Проверяю…" : "Проверить Bing";
 }
 
 function hideStatus() {
@@ -93,7 +134,7 @@ function hideStatus() {
 
 function renderServiceState() {
   const active = enabled.checked;
-  serviceTitle.textContent = active ? "Автоперевод включён" : "Автоперевод выключен";
+  serviceTitle.textContent = active ? "Перевод включён" : "Перевод выключен";
   serviceDescription.textContent = active ? "Посты, ответы и цитаты" : "Посты остаются без изменений";
   readyDot.classList.toggle("off", !active);
 }
